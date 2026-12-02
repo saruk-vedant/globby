@@ -138,7 +138,13 @@ export const normalizeDirectoryPatternForFastGlob = pattern => {
 	const needsRecursivePrefix = !hasLeadingSlash && !hasInnerSlash && !trimmedPattern.startsWith('**/');
 	const recursivePrefix = needsRecursivePrefix ? '**/' : '';
 
-	return `${recursivePrefix}${trimmedPattern}/**`;
+	// Require one more segment below the directory (`/**/*`, not `/**`): a trailing
+	// `/**` also matches the directory path itself, so fast-glob would drop a regular
+	// file with the same name as a directory-only rule (e.g. `build/` dropping a file
+	// called `build`). With `/**/*` only the contents are pruned; the directory itself
+	// is left to the authoritative gitignore predicate, which checks whether the entry
+	// is actually a directory. See https://github.com/sindresorhus/globby/issues/282
+	return `${recursivePrefix}${trimmedPattern}/**/*`;
 };
 
 /**

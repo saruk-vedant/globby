@@ -180,11 +180,11 @@ test.after(() => {
 });
 
 test('normalizeDirectoryPatternForFastGlob handles recursive directory patterns', t => {
-	t.is(normalizeDirectoryPatternForFastGlob('node_modules/'), '**/node_modules/**');
-	t.is(normalizeDirectoryPatternForFastGlob('build/'), '**/build/**');
-	t.is(normalizeDirectoryPatternForFastGlob('/dist/'), '/dist/**');
-	t.is(normalizeDirectoryPatternForFastGlob('src/cache/'), 'src/cache/**');
-	t.is(normalizeDirectoryPatternForFastGlob('packages/**/cache/'), 'packages/**/cache/**');
+	t.is(normalizeDirectoryPatternForFastGlob('node_modules/'), '**/node_modules/**/*');
+	t.is(normalizeDirectoryPatternForFastGlob('build/'), '**/build/**/*');
+	t.is(normalizeDirectoryPatternForFastGlob('/dist/'), '/dist/**/*');
+	t.is(normalizeDirectoryPatternForFastGlob('src/cache/'), 'src/cache/**/*');
+	t.is(normalizeDirectoryPatternForFastGlob('packages/**/cache/'), 'packages/**/cache/**/*');
 	t.is(normalizeDirectoryPatternForFastGlob('keep.log'), 'keep.log');
 	t.is(normalizeDirectoryPatternForFastGlob('**/'), '**/**', '**/ should normalize to **/** not **/**/**');
 	t.is(normalizeDirectoryPatternForFastGlob('/'), '/**', '/ should normalize to /**');

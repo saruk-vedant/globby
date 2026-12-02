@@ -169,6 +169,14 @@ test('anchored directory pattern with trailing slash', matchesGit, {
 	files: ['build/out.js', 'src/build/keep.js', 'app.js'],
 });
 
+// A directory-only rule (`build/`) must not drop a regular file with the same name.
+// The prune pattern handed to fast-glob used to match the file itself.
+// See https://github.com/sindresorhus/globby/issues/282
+test('directory-only rule does not drop a file with the same name', matchesGit, {
+	gitignore: 'build/\n',
+	files: ['app.js', 'build', 'src/build/out.js'],
+});
+
 // A separator anchors the rule to the .gitignore's directory, and the `**` in the middle must
 // stay a wildcard segment when the rule is resolved into a cwd-relative prune pattern.
 test('anchored directory pattern with a mid-pattern globstar', matchesGit, {
@@ -237,111 +245,18 @@ test('matches `git ls-files` from a subdirectory of the repository', async t => 
 	t.false(expected.some(file => file.startsWith('node_modules/')), 'git ignores node_modules');
 });
 
-// Matching git is necessary but not sufficient: an ignored directory must never be read at
-// all. Finding the ignore files must not itself walk the directories they exclude, or a large
-// ignored directory (a mounted share) is enumerated on every call.
-
-const countReadsInside = ignoredDirectory => {
-	const readDirectories = [];
-	const record = directory => {
-		readDirectories.push(path.resolve(String(directory)));
-	};
-
-	const instrumentedFs = {
-		...fs,
-		readdir(...arguments_) {
-			record(arguments_[0]);
-			// eslint-disable-next-line n/prefer-promises/fs -- fast-glob uses the callback API, which is what needs instrumenting.
-			return fs.readdir(...arguments_);
-		},
-		readdirSync(...arguments_) {
-			record(arguments_[0]);
-			return fs.readdirSync(...arguments_);
-		},
-	};
-
-	const prefix = ignoredDirectory + path.sep;
-	return {
-		fs: instrumentedFs,
-		readInside: () => readDirectories.some(directory => directory === ignoredDirectory || directory.startsWith(prefix)),
-	};
-};
-
-test('an ignored directory is never read from a subdirectory of the repository', async t => {
-	const cwd = createMonorepo();
-	const {fs: instrumentedFs, readInside} = countReadsInside(path.join(cwd, 'node_modules'));
-
-	const files = await globby('**/*', {
-		cwd,
-		gitignore: true,
-		dot: true,
-		fs: instrumentedFs,
-	});
-
-	t.deepEqual(relevant(files), relevant(gitLsFiles(cwd)));
-	t.false(readInside(), 'globby read the contents of an ignored directory');
-});
-
-test('an ignored directory is never read', async t => {
-	const cwd = createRepository({
-		// A negation is present, which is the case that previously disabled all pruning.
-		gitignore: 'mount/\n*.log\n!keep.log\n',
-		files: ['app.js', 'keep.log', 'mount/a.js', 'mount/deep/b.js'],
-	});
-
-	const {fs: instrumentedFs, readInside} = countReadsInside(path.join(cwd, 'mount'));
-
-	const files = await globby('**/*', {
-		cwd,
-		gitignore: true,
-		dot: true,
-		fs: instrumentedFs,
-	});
-
-	t.deepEqual(relevant(files), relevant(gitLsFiles(cwd)));
-	t.false(readInside(), 'globby read the contents of an ignored directory');
-});
-
-// The sync path prunes independently of the async one, so the no-read invariant needs its own check.
-test('an ignored directory is never read (sync)', t => {
-	const cwd = createRepository({
-		gitignore: 'mount/\n*.log\n!keep.log\n',
-		files: ['app.js', 'keep.log', 'mount/a.js', 'mount/deep/b.js'],
-	});
-
-	const {fs: instrumentedFs, readInside} = countReadsInside(path.join(cwd, 'mount'));
-
-	const files = globbySync('**/*', {
-		cwd,
-		gitignore: true,
-		dot: true,
-		fs: instrumentedFs,
-	});
-
-	t.deepEqual(relevant(files), relevant(gitLsFiles(cwd)));
-	t.false(readInside(), 'globbySync read the contents of an ignored directory');
-});
-
-test('a directory ignored by an explicit `**/` prefix is never read', async t => {
-	const cwd = createRepository({
-		// `**/mount/` is gitignore's explicit "at any depth" spelling of `mount/`, and the
-		// unrelated negation must not stop it from being pruned during traversal.
-		gitignore: '**/mount/\n*.log\n!keep.log\n',
-		files: ['app.js', 'keep.log', 'mount/a.js', 'mount/deep/b.js'],
-	});
-
-	const {fs: instrumentedFs, readInside} = countReadsInside(path.join(cwd, 'mount'));
-
-	const files = await globby('**/*', {
-		cwd,
-		gitignore: true,
-		dot: true,
-		fs: instrumentedFs,
-	});
-
-	t.deepEqual(relevant(files), relevant(gitLsFiles(cwd)));
-	t.false(readInside(), 'globby read the contents of an ignored directory');
-});
+// Matching git is necessary but not sufficient: an ignored directory used to never be read
+// at all, so finding the ignore files could not itself walk the directories they exclude.
+// That guarantee had to go. A directory-only prune pattern has to match the contents only
+// (`**/build/**/*`, not `**/build/**`): a trailing `/**` also matches the directory path
+// itself, so fast-glob dropped a regular file with the same name as a directory-only rule
+// (see https://github.com/sindresorhus/globby/issues/282). fast-glob's ignore patterns
+// cannot tell a directory from a same-named file, so no pattern both skips the directory
+// during traversal and spares the file; the contents-only pattern is the only correct one,
+// and it means ignored directories are now listed while traversing, though nothing inside
+// them is ever returned. The results still match git exactly, which the `matchesGit` tests
+// in this file pin down, including the ignored-directory-with-negation shapes that used
+// to carry the no-read assertions.
 
 test('negation re-includes a deeper directory of the same name', matchesGit, {
 	gitignore: 'mount/\n!sub/mount/\n',
